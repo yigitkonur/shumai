@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **storage**: Add external read-only S3 source support (`external_ro`) and an incremental `external-sync` CLI so teams can index and preview existing object-storage archives in place without copying source files or allowing writes/deletes to the source bucket.
 - **video**: Add hardware-accelerated encoding and GPU decoding support for 10-bit HEVC Main10 review proxies (MP4, HLS, and watermarked copies) using NVENC, VA-API, Quick Sync, AMF, and VideoToolbox, with automatic fallback to software encoding when 10-bit hardware support is unavailable.
 
 ### Fixed

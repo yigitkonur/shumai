@@ -5520,6 +5520,10 @@ export const StorageKeyScalarFieldEnum = {
   key: 'key',
   status: 'status',
   isArchived: 'isArchived',
+  sourceMode: 'sourceMode',
+  externalBucket: 'externalBucket',
+  externalKey: 'externalKey',
+  externalEtag: 'externalEtag',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

@@ -24,7 +24,37 @@ import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { ulid } from 'ulid'
 import { LruTtlCache } from '../cache/lru-ttl-cache'
+import { logger } from '../logger'
 import { detectSupportedMimeType } from '../utils/mime'
+import {
+  EXTERNAL_RO_PREFIX,
+  ExternalReadOnlyError,
+  getExternalReadOnlyConfigFromEnv,
+  isExternalReadOnlyKey,
+  isExternalReadOnlyPrefix,
+  stripExternalReadOnlyPrefix,
+  toExternalReadOnlyKey,
+  type ExternalObjectEntry,
+  type ExternalObjectPage,
+  type ExternalReadOnlyConfig,
+} from './external-ro'
+
+export {
+  EXTERNAL_RO_PREFIX,
+  ExternalReadOnlyError,
+  STORAGE_SOURCE_MODE_EXTERNAL_RO,
+  STORAGE_SOURCE_MODE_MANAGED,
+  getExternalReadOnlyConfigFromEnv,
+  isExternalReadOnlyKey,
+  isExternalReadOnlyPrefix,
+  isValidAssetStorageKey,
+  stripExternalReadOnlyPrefix,
+  toExternalReadOnlyKey,
+  type ExternalObjectEntry,
+  type ExternalObjectPage,
+  type ExternalReadOnlyConfig,
+  type StorageSourceMode,
+} from './external-ro'
 
 export const DEFAULT_PRESIGNED_URL_EXPIRY_HOURS = 12
 
@@ -448,12 +478,39 @@ export interface S3Service {
   abortMultipartUpload: (bucket: string, key: string, uploadId: string) => Promise<void>
   resolveInput: (bucket: string, key: string) => Promise<string>
   getStoragePath: (bucket: string, key: string) => string
+  listExternalObjectsPage?: (
+    prefix: string,
+    options?: { continuationToken?: string; maxKeys?: number },
+  ) => Promise<ExternalObjectPage>
+  getExternalReadOnlyBucket?: () => string | null
+}
+
+function createS3Client(
+  endpoint: string,
+  accessKeyId: string,
+  secretAccessKey: string,
+  region: string,
+): S3Client {
+  return new S3Client({
+    region,
+    endpoint,
+    credentials: {
+      accessKeyId,
+      secretAccessKey,
+    },
+    forcePathStyle: true,
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+  })
 }
 
 export class S3StorageService implements S3Service {
   private client: S3Client
   private presignClient: S3Client
   private bucket: string
+  private externalRoClient: S3Client | null = null
+  private externalRoPresignClient: S3Client | null = null
+  private externalRoBucket: string | null = null
   private presignCache = new LruTtlCache<string, string>(50000)
 
   constructor(
@@ -463,37 +520,134 @@ export class S3StorageService implements S3Service {
     bucket: string,
     region: string = 'auto',
     publicEndpoint?: string,
+    externalRoConfig?: ExternalReadOnlyConfig | null,
   ) {
-    this.client = new S3Client({
-      region,
-      endpoint,
-      credentials: {
-        accessKeyId,
-        secretAccessKey,
-      },
-      forcePathStyle: true,
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
-    })
+    this.client = createS3Client(endpoint, accessKeyId, secretAccessKey, region)
     this.presignClient =
       publicEndpoint && publicEndpoint !== endpoint
-        ? new S3Client({
-            region,
-            endpoint: publicEndpoint,
-            credentials: {
-              accessKeyId,
-              secretAccessKey,
-            },
-            forcePathStyle: true,
-            requestChecksumCalculation: 'WHEN_REQUIRED',
-            responseChecksumValidation: 'WHEN_REQUIRED',
-          })
+        ? createS3Client(publicEndpoint, accessKeyId, secretAccessKey, region)
         : this.client
     this.bucket = bucket
+
+    if (externalRoConfig) {
+      const extRegion = externalRoConfig.region || 'auto'
+      this.externalRoClient = createS3Client(
+        externalRoConfig.endpoint,
+        externalRoConfig.accessKeyId,
+        externalRoConfig.secretAccessKey,
+        extRegion,
+      )
+      this.externalRoPresignClient =
+        externalRoConfig.publicEndpoint &&
+        externalRoConfig.publicEndpoint !== externalRoConfig.endpoint
+          ? createS3Client(
+              externalRoConfig.publicEndpoint,
+              externalRoConfig.accessKeyId,
+              externalRoConfig.secretAccessKey,
+              extRegion,
+            )
+          : this.externalRoClient
+      this.externalRoBucket = externalRoConfig.bucket
+    }
+  }
+
+  private requireExternalRoTarget(keyOrPrefix: string): {
+    client: S3Client
+    presignClient: S3Client
+    bucket: string
+    externalKey: string
+  } {
+    if (!this.externalRoClient || !this.externalRoPresignClient || !this.externalRoBucket) {
+      throw new Error(
+        `External read-only storage is not configured for key "${keyOrPrefix}". Set EXTERNAL_RO_S3_ENDPOINT, EXTERNAL_RO_S3_ACCESS_KEY_ID, EXTERNAL_RO_S3_SECRET_ACCESS_KEY, and EXTERNAL_RO_S3_BUCKET.`,
+      )
+    }
+    return {
+      client: this.externalRoClient,
+      presignClient: this.externalRoPresignClient,
+      bucket: this.externalRoBucket,
+      externalKey: stripExternalReadOnlyPrefix(keyOrPrefix),
+    }
+  }
+
+  private resolveReadTarget(
+    bucket: string,
+    key: string,
+  ): {
+    isExternal: boolean
+    client: S3Client
+    presignClient: S3Client
+    bucket: string
+    key: string
+  } {
+    if (isExternalReadOnlyKey(key)) {
+      const target = this.requireExternalRoTarget(key)
+      return {
+        isExternal: true,
+        client: target.client,
+        presignClient: target.presignClient,
+        bucket: target.bucket,
+        key: target.externalKey,
+      }
+    }
+    return {
+      isExternal: false,
+      client: this.client,
+      presignClient: this.presignClient,
+      bucket,
+      key,
+    }
+  }
+
+  getExternalReadOnlyBucket(): string | null {
+    return this.externalRoBucket
+  }
+
+  async listExternalObjectsPage(
+    prefix: string,
+    options?: { continuationToken?: string; maxKeys?: number },
+  ): Promise<ExternalObjectPage> {
+    const rawPrefix = isExternalReadOnlyPrefix(prefix)
+      ? stripExternalReadOnlyPrefix(prefix)
+      : prefix.replace(/^\/+/, '')
+    const target = this.requireExternalRoTarget(toExternalReadOnlyKey(rawPrefix))
+    const response: ListObjectsV2CommandOutput = await target.client.send(
+      new ListObjectsV2Command({
+        Bucket: target.bucket,
+        Prefix: rawPrefix,
+        ContinuationToken: options?.continuationToken,
+        // eslint-disable-next-line @typescript-eslint/naming-convention
+        MaxKeys: options?.maxKeys,
+      }),
+    )
+
+    const items: ExternalObjectEntry[] = []
+    if (response.Contents) {
+      for (const item of response.Contents) {
+        if (!item.Key) continue
+        items.push({
+          key: item.Key,
+          virtualKey: toExternalReadOnlyKey(item.Key),
+          size: item.Size ?? 0,
+          etag: (item.ETag ?? '').replace(/^"|"$/g, ''),
+          lastModified: item.LastModified,
+        })
+      }
+    }
+
+    return {
+      bucket: target.bucket,
+      items,
+      isTruncated: Boolean(response.IsTruncated),
+      nextContinuationToken: response.NextContinuationToken,
+    }
   }
 
   async getObjectSize(bucket: string, key: string): Promise<number> {
-    const res = await this.client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+    const target = this.resolveReadTarget(bucket, key)
+    const res = await target.client.send(
+      new HeadObjectCommand({ Bucket: target.bucket, Key: target.key }),
+    )
     return res.ContentLength ?? 0
   }
 
@@ -504,6 +658,9 @@ export class S3StorageService implements S3Service {
     size: number,
     contentType?: string,
   ): Promise<void> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError('putObject', key)
+    }
     let payload: string | Uint8Array | Buffer | Readable = ''
     if (body && typeof body === 'object' && 'getReader' in body) {
       // Convert web ReadableStream to Node stream without buffering into memory
@@ -528,7 +685,10 @@ export class S3StorageService implements S3Service {
   }
 
   async getObject(bucket: string, key: string): Promise<S3Object> {
-    const res = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+    const target = this.resolveReadTarget(bucket, key)
+    const res = await target.client.send(
+      new GetObjectCommand({ Bucket: target.bucket, Key: target.key }),
+    )
     const bytes = await res.Body?.transformToByteArray()
     const buffer = bytes ? Buffer.from(bytes) : Buffer.alloc(0)
     let contentType = res.ContentType
@@ -537,7 +697,7 @@ export class S3StorageService implements S3Service {
       if (detected) {
         contentType = detected
       } else {
-        const fileType = Bun.file(key).type
+        const fileType = Bun.file(target.key).type
         if (fileType && fileType !== 'application/octet-stream') {
           contentType = fileType
         }
@@ -550,15 +710,21 @@ export class S3StorageService implements S3Service {
   }
 
   async getObjectStream(bucket: string, key: string): Promise<S3StreamObject> {
-    const res = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+    const target = this.resolveReadTarget(bucket, key)
+    const res = await target.client.send(
+      new GetObjectCommand({ Bucket: target.bucket, Key: target.key }),
+    )
     return {
       stream: bodyToWebReadableStream(res.Body),
       contentLength: res.ContentLength,
-      contentType: res.ContentType || Bun.file(key).type || 'application/octet-stream',
+      contentType: res.ContentType || Bun.file(target.key).type || 'application/octet-stream',
     }
   }
 
   async uploadStream(params: UploadStreamParams): Promise<void> {
+    if (isExternalReadOnlyKey(params.key)) {
+      throw new ExternalReadOnlyError('uploadStream', params.key)
+    }
     await uploadStreamToS3Client(this.client, params)
   }
 
@@ -568,6 +734,20 @@ export class S3StorageService implements S3Service {
     destBucket: string,
     destKey: string,
   ): Promise<void> {
+    if (isExternalReadOnlyKey(destKey)) {
+      throw new ExternalReadOnlyError('copyObject', destKey)
+    }
+    if (isExternalReadOnlyKey(sourceKey)) {
+      const obj = await this.getObjectStream(sourceBucket, sourceKey)
+      await this.uploadStream({
+        bucket: destBucket,
+        key: destKey,
+        stream: obj.stream,
+        contentLength: obj.contentLength,
+        contentType: obj.contentType,
+      })
+      return
+    }
     await this.client.send(
       new CopyObjectCommand({
         CopySource: `${sourceBucket}/${sourceKey}`,
@@ -583,7 +763,10 @@ export class S3StorageService implements S3Service {
       fs.mkdirSync(dir, { recursive: true })
     }
 
-    const res = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+    const target = this.resolveReadTarget(bucket, key)
+    const res = await target.client.send(
+      new GetObjectCommand({ Bucket: target.bucket, Key: target.key }),
+    )
     if (!res.Body) {
       return
     }
@@ -601,6 +784,13 @@ export class S3StorageService implements S3Service {
   }
 
   async deleteObject(bucket: string, key: string): Promise<number> {
+    if (isExternalReadOnlyKey(key)) {
+      logger.info(
+        { key, externalKey: stripExternalReadOnlyPrefix(key) },
+        'Skipping deleteObject for external read-only storage key',
+      )
+      return 0
+    }
     try {
       await this.client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
       return 1
@@ -613,6 +803,10 @@ export class S3StorageService implements S3Service {
   }
 
   async deletePrefix(bucket: string, prefix: string): Promise<number> {
+    if (isExternalReadOnlyPrefix(prefix)) {
+      logger.info({ prefix }, 'Skipping deletePrefix for external read-only storage prefix')
+      return 0
+    }
     const keys = await this.listObjects(bucket, prefix)
     if (keys.length === 0) return 0
     const chunkSize = 1000
@@ -632,8 +826,11 @@ export class S3StorageService implements S3Service {
   }
 
   async headObject(bucket: string, key: string): Promise<ObjectInfo> {
+    const target = this.resolveReadTarget(bucket, key)
     try {
-      const res = await this.client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+      const res = await target.client.send(
+        new HeadObjectCommand({ Bucket: target.bucket, Key: target.key }),
+      )
       return {
         key,
         size: res.ContentLength ?? 0,
@@ -650,15 +847,19 @@ export class S3StorageService implements S3Service {
   }
 
   async listObjects(bucket: string, prefix: string): Promise<string[]> {
+    const isExternal = isExternalReadOnlyPrefix(prefix)
+    const target = isExternal
+      ? this.requireExternalRoTarget(prefix)
+      : { client: this.client, bucket, externalKey: prefix }
     const keys: string[] = []
     let isTruncated = true
     let continuationToken: string | undefined = undefined
 
     while (isTruncated) {
-      const response: ListObjectsV2CommandOutput = await this.client.send(
+      const response: ListObjectsV2CommandOutput = await target.client.send(
         new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: prefix,
+          Bucket: target.bucket,
+          Prefix: target.externalKey,
           ContinuationToken: continuationToken,
         }),
       )
@@ -666,7 +867,7 @@ export class S3StorageService implements S3Service {
       if (response.Contents) {
         for (const item of response.Contents) {
           if (item.Key) {
-            keys.push(item.Key)
+            keys.push(isExternal ? toExternalReadOnlyKey(item.Key) : item.Key)
           }
         }
       }
@@ -685,6 +886,9 @@ export class S3StorageService implements S3Service {
   }
 
   async uploadFileToKey(filePath: string, key: string, contentType: string): Promise<void> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError('uploadFileToKey', key)
+    }
     const file = Bun.file(filePath)
     const stream = fs.createReadStream(filePath)
     await this.client.send(
@@ -707,36 +911,51 @@ export class S3StorageService implements S3Service {
     internal?: boolean,
     expiresInSeconds?: number,
   ): Promise<string> {
-    const lifetimeSeconds = getPresignedUrlExpirySeconds(method, expiresInSeconds)
+    const upperMethod = method.toUpperCase()
+    const isExternal = isExternalReadOnlyKey(key)
+
+    if (isExternal && upperMethod !== 'GET' && upperMethod !== 'HEAD') {
+      throw new ExternalReadOnlyError(`presign(${upperMethod})`, key)
+    }
+
+    const target = this.resolveReadTarget(bucket, key)
+    const lifetimeSeconds = getPresignedUrlExpirySeconds(upperMethod, expiresInSeconds)
     // Only reuse a cached URL while it has at least half of its lifetime left, so callers
     // never receive a nearly expired link.
     const cacheTtlMs = (lifetimeSeconds * 1000) / 2
 
-    const cacheKey = `${bucket}/${key}?download=${download || false}&filename=${filename || ''}&internal=${internal || false}&expires=${lifetimeSeconds}`
-    if (method === 'GET' && !download) {
+    const cacheScope = isExternal ? `ext-ro:${target.bucket}` : target.bucket
+    const cacheKey = `${cacheScope}/${target.key}?download=${download || false}&filename=${filename || ''}&internal=${internal || false}&expires=${lifetimeSeconds}`
+    if (upperMethod === 'GET' && !download) {
       const cached = this.presignCache.get(cacheKey)
       if (cached) {
         return cached
       }
     }
 
-    const signingClient = internal ? this.client : this.presignClient
+    const signingClient = internal ? target.client : target.presignClient
     let url: string
 
-    if (method === 'GET') {
+    if (upperMethod === 'GET') {
       const command = new GetObjectCommand({
-        Bucket: bucket,
-        Key: key,
+        Bucket: target.bucket,
+        Key: target.key,
         ResponseContentDisposition: download ? buildContentDisposition(filename) : undefined,
       })
       url = await getSignedUrl(signingClient, command, { expiresIn: lifetimeSeconds })
-    } else if (method === 'PUT') {
+    } else if (upperMethod === 'HEAD') {
+      const command = new HeadObjectCommand({
+        Bucket: target.bucket,
+        Key: target.key,
+      })
+      url = await getSignedUrl(signingClient, command, { expiresIn: lifetimeSeconds })
+    } else if (upperMethod === 'PUT') {
       const command = new PutObjectCommand({
         Bucket: bucket,
         Key: key,
       })
       url = await getSignedUrl(signingClient, command, { expiresIn: lifetimeSeconds })
-    } else if (method === 'DELETE') {
+    } else if (upperMethod === 'DELETE') {
       const command = new DeleteObjectCommand({
         Bucket: bucket,
         Key: key,
@@ -746,7 +965,7 @@ export class S3StorageService implements S3Service {
       throw new Error(`Unsupported method for presign: ${method}`)
     }
 
-    if (method === 'GET' && !download) {
+    if (upperMethod === 'GET' && !download) {
       this.presignCache.set(cacheKey, url, cacheTtlMs)
     }
 
@@ -758,6 +977,9 @@ export class S3StorageService implements S3Service {
     key: string,
     request: S3SignRequest,
   ): Promise<{ url: string }> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError(`presignMultipart(${request.method})`, key)
+    }
     const expiresInSeconds = getPresignedUrlExpirySeconds('PUT')
 
     let url: string
@@ -821,6 +1043,9 @@ export class S3StorageService implements S3Service {
   }
 
   async abortMultipartUpload(bucket: string, key: string, uploadId: string): Promise<void> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError('abortMultipartUpload', key)
+    }
     await this.client.send(
       new AbortMultipartUploadCommand({
         Bucket: bucket,
@@ -835,6 +1060,10 @@ export class S3StorageService implements S3Service {
   }
 
   getStoragePath(bucket: string, key: string): string {
+    if (isExternalReadOnlyKey(key)) {
+      const extBucket = this.externalRoBucket || EXTERNAL_RO_PREFIX.slice(0, -1)
+      return `s3://${extBucket}/${stripExternalReadOnlyPrefix(key)}`
+    }
     return `s3://${bucket}/${key}`
   }
 }
@@ -843,13 +1072,49 @@ export class LocalStorageService implements S3Service {
   private basePath: string
   private endpoint: string
   private presignCache = new LruTtlCache<string, string>(50000)
+  private externalRoDelegate: S3StorageService | null = null
 
-  constructor(endpoint: string, basePath: string = 'data') {
+  constructor(
+    endpoint: string,
+    basePath: string = 'data',
+    externalRoConfig?: ExternalReadOnlyConfig | null,
+  ) {
     this.endpoint = endpoint.replace(/\/$/, '')
     this.basePath = path.resolve(basePath)
     if (!fs.existsSync(this.basePath)) {
       fs.mkdirSync(this.basePath, { recursive: true })
     }
+    if (externalRoConfig) {
+      this.externalRoDelegate = new S3StorageService(
+        externalRoConfig.endpoint,
+        externalRoConfig.accessKeyId,
+        externalRoConfig.secretAccessKey,
+        externalRoConfig.bucket,
+        externalRoConfig.region || 'auto',
+        externalRoConfig.publicEndpoint,
+        externalRoConfig,
+      )
+    }
+  }
+
+  private requireExternalRoDelegate(keyOrPrefix: string): S3StorageService {
+    if (!this.externalRoDelegate) {
+      throw new Error(
+        `External read-only storage is not configured for key "${keyOrPrefix}". Set EXTERNAL_RO_S3_ENDPOINT, EXTERNAL_RO_S3_ACCESS_KEY_ID, EXTERNAL_RO_S3_SECRET_ACCESS_KEY, and EXTERNAL_RO_S3_BUCKET.`,
+      )
+    }
+    return this.externalRoDelegate
+  }
+
+  getExternalReadOnlyBucket(): string | null {
+    return this.externalRoDelegate?.getExternalReadOnlyBucket() ?? null
+  }
+
+  async listExternalObjectsPage(
+    prefix: string,
+    options?: { continuationToken?: string; maxKeys?: number },
+  ): Promise<ExternalObjectPage> {
+    return this.requireExternalRoDelegate(prefix).listExternalObjectsPage(prefix, options)
   }
 
   private getFilePath(bucket: string, key: string): string {
@@ -866,6 +1131,9 @@ export class LocalStorageService implements S3Service {
   }
 
   async getObjectSize(bucket: string, key: string): Promise<number> {
+    if (isExternalReadOnlyKey(key)) {
+      return this.requireExternalRoDelegate(key).getObjectSize(bucket, key)
+    }
     const filePath = this.getFilePath(bucket, key)
     try {
       const stats = await fs.promises.stat(filePath)
@@ -885,6 +1153,9 @@ export class LocalStorageService implements S3Service {
     _size: number, // eslint-disable-line @typescript-eslint/no-unused-vars
     _contentType?: string, // eslint-disable-line @typescript-eslint/no-unused-vars
   ): Promise<void> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError('putObject', key)
+    }
     const filePath = this.getFilePath(bucket, key)
     const dir = path.dirname(filePath)
     if (!fs.existsSync(dir)) {
@@ -908,6 +1179,9 @@ export class LocalStorageService implements S3Service {
   }
 
   async getObject(bucket: string, key: string): Promise<S3Object> {
+    if (isExternalReadOnlyKey(key)) {
+      return this.requireExternalRoDelegate(key).getObject(bucket, key)
+    }
     const filePath = this.getFilePath(bucket, key)
     try {
       const buffer = await fs.promises.readFile(filePath)
@@ -924,6 +1198,9 @@ export class LocalStorageService implements S3Service {
   }
 
   async getObjectStream(bucket: string, key: string): Promise<S3StreamObject> {
+    if (isExternalReadOnlyKey(key)) {
+      return this.requireExternalRoDelegate(key).getObjectStream(bucket, key)
+    }
     const filePath = this.getFilePath(bucket, key)
     try {
       const stats = await fs.promises.stat(filePath)
@@ -942,6 +1219,9 @@ export class LocalStorageService implements S3Service {
   }
 
   async uploadStream(params: UploadStreamParams): Promise<void> {
+    if (isExternalReadOnlyKey(params.key)) {
+      throw new ExternalReadOnlyError('uploadStream', params.key)
+    }
     const filePath = this.getFilePath(params.bucket, params.key)
     await writeStreamToLocalFile(filePath, params.stream)
   }
@@ -952,6 +1232,20 @@ export class LocalStorageService implements S3Service {
     destBucket: string,
     destKey: string,
   ): Promise<void> {
+    if (isExternalReadOnlyKey(destKey)) {
+      throw new ExternalReadOnlyError('copyObject', destKey)
+    }
+    if (isExternalReadOnlyKey(sourceKey)) {
+      const obj = await this.getObjectStream(sourceBucket, sourceKey)
+      await this.uploadStream({
+        bucket: destBucket,
+        key: destKey,
+        stream: obj.stream,
+        contentLength: obj.contentLength,
+        contentType: obj.contentType,
+      })
+      return
+    }
     const srcPath = this.getFilePath(sourceBucket, sourceKey)
     const destPath = this.getFilePath(destBucket, destKey)
     const dir = path.dirname(destPath)
@@ -962,6 +1256,9 @@ export class LocalStorageService implements S3Service {
   }
 
   async downloadToFile(bucket: string, key: string, filePath: string): Promise<void> {
+    if (isExternalReadOnlyKey(key)) {
+      return this.requireExternalRoDelegate(key).downloadToFile(bucket, key, filePath)
+    }
     const dir = path.dirname(filePath)
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true })
@@ -971,6 +1268,13 @@ export class LocalStorageService implements S3Service {
   }
 
   async deleteObject(bucket: string, key: string): Promise<number> {
+    if (isExternalReadOnlyKey(key)) {
+      logger.info(
+        { key, externalKey: stripExternalReadOnlyPrefix(key) },
+        'Skipping deleteObject for external read-only storage key',
+      )
+      return 0
+    }
     const filePath = this.getFilePath(bucket, key)
     try {
       await fs.promises.unlink(filePath)
@@ -1002,6 +1306,10 @@ export class LocalStorageService implements S3Service {
   }
 
   async deletePrefix(bucket: string, prefix: string): Promise<number> {
+    if (isExternalReadOnlyPrefix(prefix)) {
+      logger.info({ prefix }, 'Skipping deletePrefix for external read-only storage prefix')
+      return 0
+    }
     // Get count of files before deleting
     const keys = await this.listObjects(bucket, prefix)
     if (keys.length === 0) return 0
@@ -1019,6 +1327,9 @@ export class LocalStorageService implements S3Service {
   }
 
   async headObject(bucket: string, key: string): Promise<ObjectInfo> {
+    if (isExternalReadOnlyKey(key)) {
+      return this.requireExternalRoDelegate(key).headObject(bucket, key)
+    }
     const filePath = this.getFilePath(bucket, key)
     try {
       const stats = await fs.promises.stat(filePath)
@@ -1045,6 +1356,9 @@ export class LocalStorageService implements S3Service {
   }
 
   async listObjects(bucket: string, prefix: string): Promise<string[]> {
+    if (isExternalReadOnlyPrefix(prefix)) {
+      return this.requireExternalRoDelegate(prefix).listObjects(bucket, prefix)
+    }
     const bucketDir = path.join(this.basePath, bucket)
     const keys: string[] = []
     const directoryPrefix = prefix.slice(0, prefix.lastIndexOf('/') + 1)
@@ -1104,6 +1418,9 @@ export class LocalStorageService implements S3Service {
     key: string,
     _contentType: string, // eslint-disable-line @typescript-eslint/no-unused-vars
   ): Promise<void> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError('uploadFileToKey', key)
+    }
     // using a default bucket for direct upload, or the user has to supply it
     // S3StorageService uses this.bucket
     const bucket = process.env.S3_BUCKET || 'shumai'
@@ -1122,9 +1439,24 @@ export class LocalStorageService implements S3Service {
     method: string,
     download?: boolean,
     filename?: string,
-    _internal?: boolean,
+    internal?: boolean,
     expiresInSeconds?: number,
   ): Promise<string> {
+    if (isExternalReadOnlyKey(key)) {
+      const upperMethod = method.toUpperCase()
+      if (upperMethod !== 'GET' && upperMethod !== 'HEAD') {
+        throw new ExternalReadOnlyError(`presign(${upperMethod})`, key)
+      }
+      return this.requireExternalRoDelegate(key).presign(
+        bucket,
+        key,
+        upperMethod,
+        download,
+        filename,
+        internal,
+        expiresInSeconds,
+      )
+    }
     if (method !== 'GET' && method !== 'PUT') {
       throw new Error(`Invalid method: ${method}`)
     }
@@ -1164,6 +1496,9 @@ export class LocalStorageService implements S3Service {
     key: string,
     request: S3SignRequest,
   ): Promise<{ url: string }> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError(`presignMultipart(${request.method})`, key)
+    }
     if (request.method === 'PUT') {
       return { url: `${this.endpoint}${signLocalUrl(bucket, key)}` }
     }
@@ -1176,10 +1511,16 @@ export class LocalStorageService implements S3Service {
     key: string,
     _uploadId: string, // eslint-disable-line @typescript-eslint/no-unused-vars
   ): Promise<void> {
+    if (isExternalReadOnlyKey(key)) {
+      throw new ExternalReadOnlyError('abortMultipartUpload', key)
+    }
     await this.deleteObject(bucket, key)
   }
 
   async resolveInput(bucket: string, key: string): Promise<string> {
+    if (isExternalReadOnlyKey(key)) {
+      return this.requireExternalRoDelegate(key).resolveInput(bucket, key)
+    }
     const filePath = this.getFilePath(bucket, key)
     if (fs.existsSync(filePath)) {
       return filePath
@@ -1188,6 +1529,9 @@ export class LocalStorageService implements S3Service {
   }
 
   getStoragePath(bucket: string, key: string): string {
+    if (isExternalReadOnlyKey(key)) {
+      return this.requireExternalRoDelegate(key).getStoragePath(bucket, key)
+    }
     return this.getFilePath(bucket, key)
   }
 }
@@ -1201,6 +1545,7 @@ const port = process.env.SHUMAI_SERVER_PORT || '3000'
 const s3Endpoint = process.env.AWS_ENDPOINT_URL_S3 || `http://localhost:${port}`
 const s3PublicEndpoint =
   process.env.AWS_PUBLIC_ENDPOINT_URL_S3 || process.env.S3_PUBLIC_ENDPOINT || undefined
+const externalRoConfig = getExternalReadOnlyConfigFromEnv()
 
 export const s3Service: S3Service =
   storageBackend === 's3'
@@ -1211,5 +1556,6 @@ export const s3Service: S3Service =
         process.env.S3_BUCKET || 'shumai',
         process.env.S3_REGION || 'auto',
         s3PublicEndpoint,
+        externalRoConfig,
       )
-    : new LocalStorageService(s3Endpoint)
+    : new LocalStorageService(s3Endpoint, 'data', externalRoConfig)

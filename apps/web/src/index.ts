@@ -12,6 +12,8 @@ import { migrateLegacyAgentAvatars } from '@shumai/core/src/agent/migration'
 import { assetService } from '@shumai/core/src/asset/asset'
 import { metadataService } from '@shumai/core/src/metadata/metadata'
 import { validateArchiveStorageConfig } from '@shumai/core/src/s3/archive-storage'
+import { uploadService } from '@shumai/core/src/upload/upload'
+import { prisma } from '@shumai/db'
 import { initTranscodeWorkflows } from '@shumai/transcode'
 import { workflowService } from '@shumai/workflow-core'
 
@@ -20,6 +22,7 @@ import { autoArchiveJobService } from '@shumai/core/src/asset/auto-archive-job'
 import { authService } from '@shumai/core/src/auth/auth'
 import { notificationJobService } from '@shumai/core/src/notification/notification-job'
 import { embeddingService } from '@shumai/core/src/search/embedding-service'
+import { runExternalSyncCli } from '@shumai/core/src/external-sync'
 import { handleDaemonCommands } from '@shumai/core/src/utils/daemon'
 import { createHtmlHandler, createStaticFileHandler } from './static'
 import { getServerQueues } from './workers'
@@ -71,6 +74,61 @@ if (regenCmdIndex !== -1) {
       )
     }
     console.log('The background workers will process the embedding tasks.')
+    process.exit(0)
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error'
+    console.error(`Error: ${message}`)
+    process.exit(1)
+  }
+}
+
+const externalSyncCmdIndex = cliArgs.findIndex((arg) => arg === 'external-sync')
+
+if (externalSyncCmdIndex !== -1) {
+  try {
+    const code = await runExternalSyncCli(cliArgs.slice(externalSyncCmdIndex + 1))
+    process.exit(code)
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error'
+    console.error(`Error: ${message}`)
+    process.exit(1)
+  }
+}
+
+const enqueueTranscodeCmdIndex = cliArgs.findIndex((arg) => arg === 'enqueue-transcode')
+
+if (enqueueTranscodeCmdIndex !== -1) {
+  const assetIds = cliArgs.slice(enqueueTranscodeCmdIndex + 1).filter((a) => !a.startsWith('-'))
+  if (assetIds.length === 0) {
+    console.error('Error: Please provide at least one asset ID.')
+    console.error('Usage: shumai enqueue-transcode <assetId> [assetId2 ...]')
+    process.exit(1)
+  }
+
+  try {
+    initTranscodeWorkflows()
+    await workflowService.ensureLaunched()
+    let queued = 0
+    for (const assetId of assetIds) {
+      const asset = await prisma.asset.findUnique({
+        where: { id: assetId },
+        include: { project: { select: { id: true, teamId: true } } },
+      })
+      if (!asset || !asset.project?.teamId || !asset.projectId) {
+        console.error(`Skipping ${assetId}: asset or project not found`)
+        continue
+      }
+      await uploadService.triggerPostUploadWorkflows(
+        prisma,
+        asset.id,
+        asset.project.teamId,
+        asset.projectId,
+      )
+      queued++
+      console.log(`Queued transcode workflow for asset ${asset.id} (${asset.name})`)
+    }
+    await workflowService.waitForPendingSubmissions()
+    console.log(`Enqueued transcode workflows for ${queued}/${assetIds.length} asset(s).`)
     process.exit(0)
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error'

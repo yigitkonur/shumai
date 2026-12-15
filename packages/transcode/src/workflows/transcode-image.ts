@@ -58,6 +58,7 @@ export async function transcodeImageWorkflow(task: WorkflowTask): Promise<void> 
         format: 'webp',
       }
       const imageTranscode = await transcodeImageActivity({
+        assetId: asset.id,
         assetKey: key,
         filePath,
         imageSpec,
@@ -67,6 +68,7 @@ export async function transcodeImageWorkflow(task: WorkflowTask): Promise<void> 
 
     if (spec.thumbnail && hasUsablePreview) {
       const thumbTranscode = await transcodeImageActivity({
+        assetId: asset.id,
         assetKey: key,
         filePath,
         imageSpec: { width: 300, height: 300, quality: 80, format: 'webp', isPreview: true },

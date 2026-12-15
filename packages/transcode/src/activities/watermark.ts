@@ -12,7 +12,7 @@ import {
 } from '@shumai/core/src/watermark/watermark-svg'
 import { watermarkService } from '@shumai/core/src/watermark/watermark'
 import { logger } from '@shumai/core/src/logger'
-import { stemFromKey } from '@shumai/core/src/utils/filename'
+import { getSiblingDerivedDirectory, stemFromKey } from '@shumai/core/src/utils/filename'
 import { ApplicationFailure, defineStep } from '@shumai/workflow-core'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -366,7 +366,10 @@ export const transcodeWatermarkMediaActivity = defineStep(
 
           const stat = fs.statSync(outFilePath)
           totalSize += stat.size
-          const outputKey = path.posix.join(path.posix.dirname(assetKey), outFileName)
+          const outputKey = path.posix.join(
+            getSiblingDerivedDirectory(assetKey, params.assetId),
+            outFileName,
+          )
 
           await s3Service.putObject(
             bucket,
@@ -436,7 +439,10 @@ export const transcodeWatermarkMediaActivity = defineStep(
             vt.codec === 'hevc' ? await transcodeService.inspectMp4Proxy(outFilePath) : undefined
           const stat = fs.statSync(outFilePath)
           totalSize += stat.size
-          const outputKey = path.posix.join(path.posix.dirname(assetKey), outFileName)
+          const outputKey = path.posix.join(
+            getSiblingDerivedDirectory(assetKey, params.assetId),
+            outFileName,
+          )
 
           await s3Service.putObject(
             bucket,
@@ -471,7 +477,10 @@ export const transcodeWatermarkMediaActivity = defineStep(
           if (!playlist?.resolutions?.length) continue
           const isHevc = playlist.codec === 'hevc'
           const folder = `hls-watermark-${params.watermarkConfigId}${isHevc ? '-hevc' : ''}`
-          const hlsWatermarkDirKey = path.posix.join(path.posix.dirname(assetKey), folder)
+          const hlsWatermarkDirKey = path.posix.join(
+            getSiblingDerivedDirectory(assetKey, params.assetId),
+            folder,
+          )
           const masterKey = path.posix.join(hlsWatermarkDirKey, 'master.m3u8')
           const hlsTmpDir = path.join(tmpDir, folder)
           fs.mkdirSync(hlsTmpDir, { recursive: true })

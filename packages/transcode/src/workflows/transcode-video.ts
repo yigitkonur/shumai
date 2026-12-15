@@ -2,6 +2,7 @@ import type { WorkflowTask } from '@shumai/db'
 import '@shumai/db/src/prisma-json-types'
 import { updateAssetStatusActivity } from '@shumai/workflow-core'
 import { getHdrProxyRange, getVideoProxyCodecs } from '@shumai/core/src/transcode/video-proxy'
+import { getSiblingDerivedDirectory } from '@shumai/core/src/utils/filename'
 import {
   downloadMediaToTmpActivity,
   getMediaInfoActivity,
@@ -70,8 +71,7 @@ export async function transcodeVideoWorkflow(task: WorkflowTask): Promise<void> 
     }
 
     if (spec.poster && isVideo) {
-      const lastSlashIndex = key.lastIndexOf('/')
-      const assetDir = lastSlashIndex === -1 ? '' : key.substring(0, lastSlashIndex)
+      const assetDir = getSiblingDerivedDirectory(key, asset.id)
       const posterSpec: PrismaJson.PosterInfo = {
         key: assetDir ? `${assetDir}/poster.webp` : 'poster.webp',
       }
@@ -97,8 +97,7 @@ export async function transcodeVideoWorkflow(task: WorkflowTask): Promise<void> 
     // Generate the sprite (and its poster fallback) before the expensive proxy transcodes so the
     // file list can show a poster/sprite preview while the asset is still processing.
     if ((spec.sprite || (spec.poster && !mediaInfo.poster)) && isVideo) {
-      const lastSlashIndex = key.lastIndexOf('/')
-      const assetDir = lastSlashIndex === -1 ? '' : key.substring(0, lastSlashIndex)
+      const assetDir = getSiblingDerivedDirectory(key, asset.id)
 
       const spriteSpec: PrismaJson.SpriteInfo = {
         key: assetDir ? `${assetDir}/sprite.webp` : 'sprite.webp',
@@ -229,6 +228,7 @@ export async function transcodeVideoWorkflow(task: WorkflowTask): Promise<void> 
     const isAudio = mediaInfo.proxyType === 'audio'
     if (isAudio && metadata) {
       const audioTranscode = await transcodeAudioActivity({
+        assetId: asset.id,
         taskId: task.id,
         assetKey: key,
         filePath,
@@ -240,6 +240,7 @@ export async function transcodeVideoWorkflow(task: WorkflowTask): Promise<void> 
 
     if (spec.thumbnail && isVideo) {
       const thumbTranscode = await transcodeImageActivity({
+        assetId: asset.id,
         assetKey: key,
         filePath,
         imageSpec: { width: 300, height: 300, quality: 80, format: 'webp', isPreview: true },

@@ -31,7 +31,7 @@ import {
   ShareLinkPasswordInvalidError,
   ShareLinkDownloadDisabledError,
 } from '@shumai/core/src/share/errors'
-import { s3Service } from '@shumai/core/src/s3/s3'
+import { isValidAssetStorageKey, s3Service } from '@shumai/core/src/s3/s3'
 import type { AssetInfo } from '@shumai/dtos'
 
 function setShareHlsUrls(asset: AssetInfo, shareId: string, password?: string) {
@@ -378,7 +378,7 @@ const route = app
           throw new ShareLinkDownloadDisabledError('Download is disabled for this share link')
         }
 
-        if (!key.startsWith('files/')) {
+        if (!isValidAssetStorageKey(key)) {
           return c.json({ error: 'Invalid key' }, 400)
         }
 

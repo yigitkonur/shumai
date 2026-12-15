@@ -31,6 +31,10 @@ export type StorageKeyMinAggregateOutputType = {
   key: string | null
   status: $Enums.StorageKeyStatus | null
   isArchived: boolean | null
+  sourceMode: string | null
+  externalBucket: string | null
+  externalKey: string | null
+  externalEtag: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -40,6 +44,10 @@ export type StorageKeyMaxAggregateOutputType = {
   key: string | null
   status: $Enums.StorageKeyStatus | null
   isArchived: boolean | null
+  sourceMode: string | null
+  externalBucket: string | null
+  externalKey: string | null
+  externalEtag: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -49,6 +57,10 @@ export type StorageKeyCountAggregateOutputType = {
   key: number
   status: number
   isArchived: number
+  sourceMode: number
+  externalBucket: number
+  externalKey: number
+  externalEtag: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -60,6 +72,10 @@ export type StorageKeyMinAggregateInputType = {
   key?: true
   status?: true
   isArchived?: true
+  sourceMode?: true
+  externalBucket?: true
+  externalKey?: true
+  externalEtag?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -69,6 +85,10 @@ export type StorageKeyMaxAggregateInputType = {
   key?: true
   status?: true
   isArchived?: true
+  sourceMode?: true
+  externalBucket?: true
+  externalKey?: true
+  externalEtag?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -78,6 +98,10 @@ export type StorageKeyCountAggregateInputType = {
   key?: true
   status?: true
   isArchived?: true
+  sourceMode?: true
+  externalBucket?: true
+  externalKey?: true
+  externalEtag?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -160,6 +184,10 @@ export type StorageKeyGroupByOutputType = {
   key: string
   status: $Enums.StorageKeyStatus
   isArchived: boolean
+  sourceMode: string
+  externalBucket: string | null
+  externalKey: string | null
+  externalEtag: string | null
   createdAt: Date
   updatedAt: Date
   _count: StorageKeyCountAggregateOutputType | null
@@ -190,6 +218,10 @@ export type StorageKeyWhereInput = {
   key?: Prisma.StringFilter<"StorageKey"> | string
   status?: Prisma.EnumStorageKeyStatusFilter<"StorageKey"> | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFilter<"StorageKey"> | boolean
+  sourceMode?: Prisma.StringFilter<"StorageKey"> | string
+  externalBucket?: Prisma.StringNullableFilter<"StorageKey"> | string | null
+  externalKey?: Prisma.StringNullableFilter<"StorageKey"> | string | null
+  externalEtag?: Prisma.StringNullableFilter<"StorageKey"> | string | null
   createdAt?: Prisma.DateTimeFilter<"StorageKey"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"StorageKey"> | Date | string
   assets?: Prisma.AssetListRelationFilter
@@ -200,6 +232,10 @@ export type StorageKeyOrderByWithRelationInput = {
   key?: Prisma.SortOrder
   status?: Prisma.SortOrder
   isArchived?: Prisma.SortOrder
+  sourceMode?: Prisma.SortOrder
+  externalBucket?: Prisma.SortOrderInput | Prisma.SortOrder
+  externalKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  externalEtag?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   assets?: Prisma.AssetOrderByRelationAggregateInput
@@ -213,6 +249,10 @@ export type StorageKeyWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.StorageKeyWhereInput | Prisma.StorageKeyWhereInput[]
   status?: Prisma.EnumStorageKeyStatusFilter<"StorageKey"> | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFilter<"StorageKey"> | boolean
+  sourceMode?: Prisma.StringFilter<"StorageKey"> | string
+  externalBucket?: Prisma.StringNullableFilter<"StorageKey"> | string | null
+  externalKey?: Prisma.StringNullableFilter<"StorageKey"> | string | null
+  externalEtag?: Prisma.StringNullableFilter<"StorageKey"> | string | null
   createdAt?: Prisma.DateTimeFilter<"StorageKey"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"StorageKey"> | Date | string
   assets?: Prisma.AssetListRelationFilter
@@ -223,6 +263,10 @@ export type StorageKeyOrderByWithAggregationInput = {
   key?: Prisma.SortOrder
   status?: Prisma.SortOrder
   isArchived?: Prisma.SortOrder
+  sourceMode?: Prisma.SortOrder
+  externalBucket?: Prisma.SortOrderInput | Prisma.SortOrder
+  externalKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  externalEtag?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.StorageKeyCountOrderByAggregateInput
@@ -238,6 +282,10 @@ export type StorageKeyScalarWhereWithAggregatesInput = {
   key?: Prisma.StringWithAggregatesFilter<"StorageKey"> | string
   status?: Prisma.EnumStorageKeyStatusWithAggregatesFilter<"StorageKey"> | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolWithAggregatesFilter<"StorageKey"> | boolean
+  sourceMode?: Prisma.StringWithAggregatesFilter<"StorageKey"> | string
+  externalBucket?: Prisma.StringNullableWithAggregatesFilter<"StorageKey"> | string | null
+  externalKey?: Prisma.StringNullableWithAggregatesFilter<"StorageKey"> | string | null
+  externalEtag?: Prisma.StringNullableWithAggregatesFilter<"StorageKey"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"StorageKey"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"StorageKey"> | Date | string
 }
@@ -247,6 +295,10 @@ export type StorageKeyCreateInput = {
   key: string
   status?: $Enums.StorageKeyStatus
   isArchived?: boolean
+  sourceMode?: string
+  externalBucket?: string | null
+  externalKey?: string | null
+  externalEtag?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   assets?: Prisma.AssetCreateNestedManyWithoutStorageKeyInput
@@ -257,6 +309,10 @@ export type StorageKeyUncheckedCreateInput = {
   key: string
   status?: $Enums.StorageKeyStatus
   isArchived?: boolean
+  sourceMode?: string
+  externalBucket?: string | null
+  externalKey?: string | null
+  externalEtag?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   assets?: Prisma.AssetUncheckedCreateNestedManyWithoutStorageKeyInput
@@ -267,6 +323,10 @@ export type StorageKeyUpdateInput = {
   key?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumStorageKeyStatusFieldUpdateOperationsInput | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sourceMode?: Prisma.StringFieldUpdateOperationsInput | string
+  externalBucket?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalEtag?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assets?: Prisma.AssetUpdateManyWithoutStorageKeyNestedInput
@@ -277,6 +337,10 @@ export type StorageKeyUncheckedUpdateInput = {
   key?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumStorageKeyStatusFieldUpdateOperationsInput | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sourceMode?: Prisma.StringFieldUpdateOperationsInput | string
+  externalBucket?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalEtag?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assets?: Prisma.AssetUncheckedUpdateManyWithoutStorageKeyNestedInput
@@ -287,6 +351,10 @@ export type StorageKeyCreateManyInput = {
   key: string
   status?: $Enums.StorageKeyStatus
   isArchived?: boolean
+  sourceMode?: string
+  externalBucket?: string | null
+  externalKey?: string | null
+  externalEtag?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -296,6 +364,10 @@ export type StorageKeyUpdateManyMutationInput = {
   key?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumStorageKeyStatusFieldUpdateOperationsInput | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sourceMode?: Prisma.StringFieldUpdateOperationsInput | string
+  externalBucket?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalEtag?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -305,6 +377,10 @@ export type StorageKeyUncheckedUpdateManyInput = {
   key?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumStorageKeyStatusFieldUpdateOperationsInput | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sourceMode?: Prisma.StringFieldUpdateOperationsInput | string
+  externalBucket?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalEtag?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -319,6 +395,10 @@ export type StorageKeyCountOrderByAggregateInput = {
   key?: Prisma.SortOrder
   status?: Prisma.SortOrder
   isArchived?: Prisma.SortOrder
+  sourceMode?: Prisma.SortOrder
+  externalBucket?: Prisma.SortOrder
+  externalKey?: Prisma.SortOrder
+  externalEtag?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -328,6 +408,10 @@ export type StorageKeyMaxOrderByAggregateInput = {
   key?: Prisma.SortOrder
   status?: Prisma.SortOrder
   isArchived?: Prisma.SortOrder
+  sourceMode?: Prisma.SortOrder
+  externalBucket?: Prisma.SortOrder
+  externalKey?: Prisma.SortOrder
+  externalEtag?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -337,6 +421,10 @@ export type StorageKeyMinOrderByAggregateInput = {
   key?: Prisma.SortOrder
   status?: Prisma.SortOrder
   isArchived?: Prisma.SortOrder
+  sourceMode?: Prisma.SortOrder
+  externalBucket?: Prisma.SortOrder
+  externalKey?: Prisma.SortOrder
+  externalEtag?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -366,6 +454,10 @@ export type StorageKeyCreateWithoutAssetsInput = {
   key: string
   status?: $Enums.StorageKeyStatus
   isArchived?: boolean
+  sourceMode?: string
+  externalBucket?: string | null
+  externalKey?: string | null
+  externalEtag?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -375,6 +467,10 @@ export type StorageKeyUncheckedCreateWithoutAssetsInput = {
   key: string
   status?: $Enums.StorageKeyStatus
   isArchived?: boolean
+  sourceMode?: string
+  externalBucket?: string | null
+  externalKey?: string | null
+  externalEtag?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -400,6 +496,10 @@ export type StorageKeyUpdateWithoutAssetsInput = {
   key?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumStorageKeyStatusFieldUpdateOperationsInput | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sourceMode?: Prisma.StringFieldUpdateOperationsInput | string
+  externalBucket?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalEtag?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -409,6 +509,10 @@ export type StorageKeyUncheckedUpdateWithoutAssetsInput = {
   key?: Prisma.StringFieldUpdateOperationsInput | string
   status?: Prisma.EnumStorageKeyStatusFieldUpdateOperationsInput | $Enums.StorageKeyStatus
   isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  sourceMode?: Prisma.StringFieldUpdateOperationsInput | string
+  externalBucket?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  externalEtag?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -449,6 +553,10 @@ export type StorageKeySelect<ExtArgs extends runtime.Types.Extensions.InternalAr
   key?: boolean
   status?: boolean
   isArchived?: boolean
+  sourceMode?: boolean
+  externalBucket?: boolean
+  externalKey?: boolean
+  externalEtag?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   assets?: boolean | Prisma.StorageKey$assetsArgs<ExtArgs>
@@ -460,6 +568,10 @@ export type StorageKeySelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ex
   key?: boolean
   status?: boolean
   isArchived?: boolean
+  sourceMode?: boolean
+  externalBucket?: boolean
+  externalKey?: boolean
+  externalEtag?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["storageKey"]>
@@ -469,6 +581,10 @@ export type StorageKeySelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ex
   key?: boolean
   status?: boolean
   isArchived?: boolean
+  sourceMode?: boolean
+  externalBucket?: boolean
+  externalKey?: boolean
+  externalEtag?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["storageKey"]>
@@ -478,11 +594,15 @@ export type StorageKeySelectScalar = {
   key?: boolean
   status?: boolean
   isArchived?: boolean
+  sourceMode?: boolean
+  externalBucket?: boolean
+  externalKey?: boolean
+  externalEtag?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type StorageKeyOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "key" | "status" | "isArchived" | "createdAt" | "updatedAt", ExtArgs["result"]["storageKey"]>
+export type StorageKeyOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "key" | "status" | "isArchived" | "sourceMode" | "externalBucket" | "externalKey" | "externalEtag" | "createdAt" | "updatedAt", ExtArgs["result"]["storageKey"]>
 export type StorageKeyInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   assets?: boolean | Prisma.StorageKey$assetsArgs<ExtArgs>
   _count?: boolean | Prisma.StorageKeyCountOutputTypeDefaultArgs<ExtArgs>
@@ -500,6 +620,10 @@ export type $StorageKeyPayload<ExtArgs extends runtime.Types.Extensions.Internal
     key: string
     status: $Enums.StorageKeyStatus
     isArchived: boolean
+    sourceMode: string
+    externalBucket: string | null
+    externalKey: string | null
+    externalEtag: string | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["storageKey"]>
@@ -930,6 +1054,10 @@ export interface StorageKeyFieldRefs {
   readonly key: Prisma.FieldRef<"StorageKey", 'String'>
   readonly status: Prisma.FieldRef<"StorageKey", 'StorageKeyStatus'>
   readonly isArchived: Prisma.FieldRef<"StorageKey", 'Boolean'>
+  readonly sourceMode: Prisma.FieldRef<"StorageKey", 'String'>
+  readonly externalBucket: Prisma.FieldRef<"StorageKey", 'String'>
+  readonly externalKey: Prisma.FieldRef<"StorageKey", 'String'>
+  readonly externalEtag: Prisma.FieldRef<"StorageKey", 'String'>
   readonly createdAt: Prisma.FieldRef<"StorageKey", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"StorageKey", 'DateTime'>
 }

@@ -1,6 +1,8 @@
 import sharp from 'sharp'
 import { s3Service } from './s3'
 import { logger } from '../logger'
+import { isExternalReadOnlyKey } from './external-ro'
+import { getDerivedArtifactDirectory, stemFromKey } from '../utils/filename'
 
 const inFlightConversions = new Map<string, Promise<void>>()
 
@@ -17,6 +19,11 @@ export function isWebpKey(key?: string | null): boolean {
  * e.g. "shumai/files/123/image-300p.webp" -> "shumai/files/123/image-300p.jpeg"
  */
 export function getJpegKeyForWebp(key: string): string {
+  if (isExternalReadOnlyKey(key)) {
+    const dir = getDerivedArtifactDirectory(key)
+    const stem = stemFromKey(key)
+    return `${dir}/${stem}.jpeg`
+  }
   if (key.toLowerCase().endsWith('.webp')) {
     return `${key.slice(0, -5)}.jpeg`
   }

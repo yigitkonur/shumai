@@ -1,6 +1,7 @@
 import type { WorkflowTask } from '@shumai/db'
 import '@shumai/db/src/prisma-json-types'
 import { updateAssetStatusActivity } from '@shumai/workflow-core'
+import { getSiblingDerivedDirectory } from '@shumai/core/src/utils/filename'
 import {
   downloadMediaToTmpActivity,
   generatePdfProxyActivity,
@@ -62,8 +63,7 @@ export async function transcodePdfWorkflow(task: WorkflowTask): Promise<void> {
     }
 
     if (spec.sprite || spec.poster) {
-      const lastSlashIndex = key.lastIndexOf('/')
-      const assetDir = lastSlashIndex === -1 ? '' : key.substring(0, lastSlashIndex)
+      const assetDir = getSiblingDerivedDirectory(key, asset.id)
 
       const spriteSpec: PrismaJson.SpriteInfo = {
         key: assetDir ? `${assetDir}/sprite.webp` : 'sprite.webp',

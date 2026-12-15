@@ -47,7 +47,12 @@ import {
 import { HTTPException } from 'hono/http-exception'
 import { logger } from '@shumai/core/src/logger'
 import { PaginatedData, paginateQuery, PaginationParams } from '@shumai/core/src/pagination'
-import { s3Service, getStorageBackend } from '@shumai/core/src/s3/s3'
+import {
+  s3Service,
+  getStorageBackend,
+  isExternalReadOnlyKey,
+  STORAGE_SOURCE_MODE_EXTERNAL_RO,
+} from '@shumai/core/src/s3/s3'
 import {
   getArchiveStorageService,
   isArchiveStorageEnabled,
@@ -70,7 +75,7 @@ import { metadataService } from '@shumai/core/src/metadata/metadata'
 import { uploadService } from '@shumai/core/src/upload/upload'
 import path from 'path'
 import { decodeTime } from 'ulid'
-import { stemFromKey } from '@shumai/core/src/utils/filename'
+import { getDerivedArtifactDirectory, stemFromKey } from '@shumai/core/src/utils/filename'
 import { rewriteM3u8WithPresignedUrls } from '@shumai/core/src/transcode/transcode'
 
 export const assetInclude = {
@@ -1710,7 +1715,7 @@ export class AssetService {
     // 1. Find storage keys with no associated assets and older than 24 hours
     // using FOR UPDATE SKIP LOCKED to ensure multiple servers don't pick up the same keys.
     const lockedKeys = await this.prismaClient.$queryRaw<
-      { id: string; key: string; isArchived: boolean }[]
+      { id: string; key: string; isArchived: boolean; sourceMode: string }[]
     >`
       WITH to_purge AS (
         SELECT id FROM storage_keys sk
@@ -1722,7 +1727,7 @@ export class AssetService {
       )
       UPDATE storage_keys SET status = 'purging', updated_at = NOW()
       WHERE id IN (SELECT id FROM to_purge)
-      RETURNING id, key, is_archived AS "isArchived";
+      RETURNING id, key, is_archived AS "isArchived", source_mode AS "sourceMode";
     `
 
     if (lockedKeys.length === 0) return
@@ -1733,6 +1738,18 @@ export class AssetService {
 
     for (const sk of lockedKeys) {
       try {
+        if (sk.sourceMode === STORAGE_SOURCE_MODE_EXTERNAL_RO || isExternalReadOnlyKey(sk.key)) {
+          logger.info(
+            { storageKeyId: sk.id, key: sk.key, sourceMode: sk.sourceMode },
+            'Purging unreferenced external read-only storage key record without touching external storage',
+          )
+          await this.prismaClient.storageKey.delete({
+            where: { id: sk.id },
+          })
+          purgedCount++
+          continue
+        }
+
         if (sk.isArchived && !archiveEnabled) {
           logger.warn(
             { storageKeyId: sk.id, key: sk.key },
@@ -3380,6 +3397,7 @@ export class AssetService {
         name: true,
         status: true,
         parentId: true,
+        parent: { select: { type: true } },
         storageKey: { select: { key: true, isArchived: true } },
       },
     })
@@ -3394,19 +3412,53 @@ export class AssetService {
 
     let signedAssetId = asset.id
     let storageKey = asset.storageKey.key
-    let assetDir = storageKey.substring(0, storageKey.lastIndexOf('/') + 1)
     let targetName = asset.name
     let targetStatus = asset.status
     let targetIsArchived = asset.storageKey.isArchived
 
-    if (!key.startsWith(assetDir) && asset.parentId) {
+    const keyBelongsToAsset = (
+      candidateKey: string,
+      assetStorageKey: string,
+      ownerAssetId: string,
+    ): boolean => {
+      if (isExternalReadOnlyKey(assetStorageKey)) {
+        if (candidateKey === assetStorageKey) {
+          return true
+        }
+        const derivedDir = getDerivedArtifactDirectory(assetStorageKey, ownerAssetId)
+        return Boolean(derivedDir && candidateKey.startsWith(`${derivedDir}/`))
+      }
+      const dir = assetStorageKey.substring(0, assetStorageKey.lastIndexOf('/') + 1)
+      return candidateKey.startsWith(dir)
+    }
+
+    if (
+      !keyBelongsToAsset(key, storageKey, signedAssetId) &&
+      asset.parentId &&
+      asset.parent?.type === AssetType.version_stack
+    ) {
       // Check if requested key belongs to another version in the same version stack
+      const siblingWhere: Prisma.AssetWhereInput = isExternalReadOnlyKey(key)
+        ? {
+            parentId: asset.parentId,
+            isDeleted: false,
+            storageKey: { key },
+          }
+        : {
+            parentId: asset.parentId,
+            isDeleted: false,
+            OR: [
+              {
+                storageKey: { key: { startsWith: key.substring(0, key.lastIndexOf('/') + 1) } },
+              },
+              ...(key.startsWith('files/') && key.split('/').length >= 3
+                ? [{ id: key.split('/')[1] }]
+                : []),
+            ],
+          }
+
       const sibling = await this.prismaClient.asset.findFirst({
-        where: {
-          parentId: asset.parentId,
-          isDeleted: false,
-          storageKey: { key: { startsWith: key.substring(0, key.lastIndexOf('/') + 1) } },
-        },
+        where: siblingWhere,
         select: {
           id: true,
           name: true,
@@ -3417,7 +3469,6 @@ export class AssetService {
       if (sibling?.storageKey?.key) {
         signedAssetId = sibling.id
         storageKey = sibling.storageKey.key
-        assetDir = storageKey.substring(0, storageKey.lastIndexOf('/') + 1)
         targetStatus = sibling.status
         targetIsArchived = sibling.storageKey.isArchived
         if (sibling.name) {
@@ -3426,7 +3477,7 @@ export class AssetService {
       }
     }
 
-    if (!key.startsWith(assetDir)) {
+    if (!keyBelongsToAsset(key, storageKey, signedAssetId)) {
       throw new Error('Key does not belong to this asset')
     }
 

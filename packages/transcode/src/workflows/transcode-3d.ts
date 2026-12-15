@@ -1,6 +1,7 @@
 import type { WorkflowTask } from '@shumai/db'
 import '@shumai/db/src/prisma-json-types'
 import { updateAssetStatusActivity } from '@shumai/workflow-core'
+import { getSiblingDerivedDirectory } from '@shumai/core/src/utils/filename'
 import {
   downloadMediaToTmpActivity,
   start3dRenderActivity,
@@ -33,8 +34,7 @@ export async function transcode3dWorkflow(task: WorkflowTask): Promise<void> {
     const currentFilePath = download.filePath
     tmpDir = download.tmpDir
 
-    const lastSlashIndex = key.lastIndexOf('/')
-    const assetDir = lastSlashIndex === -1 ? '' : key.substring(0, lastSlashIndex)
+    const assetDir = getSiblingDerivedDirectory(key, asset.id)
     const videoKey = assetDir ? `${assetDir}/turntable.mp4` : 'turntable.mp4'
     const posterKey = assetDir ? `${assetDir}/poster.webp` : 'poster.webp'
     const spriteKey = assetDir ? `${assetDir}/sprite.webp` : 'sprite.webp'

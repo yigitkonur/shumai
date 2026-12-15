@@ -649,14 +649,19 @@ model Asset {
 }
 
 model StorageKey {
-  id         String           @id @default(ulid())
-  key        String           @unique
-  status     StorageKeyStatus @default(active)
-  isArchived Boolean          @default(false) @map("is_archived")
-  createdAt  DateTime         @default(now()) @map("created_at")
-  updatedAt  DateTime         @updatedAt @map("updated_at")
-  assets     Asset[]
+  id             String           @id @default(ulid())
+  key            String           @unique
+  status         StorageKeyStatus @default(active)
+  isArchived     Boolean          @default(false) @map("is_archived")
+  sourceMode     String           @default("managed") @map("source_mode")
+  externalBucket String?          @map("external_bucket")
+  externalKey    String?          @map("external_key")
+  externalEtag   String?          @map("external_etag")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  assets         Asset[]
 
+  @@index([sourceMode, externalBucket, externalKey])
   @@map("storage_keys")
 }
 

@@ -193,6 +193,16 @@ function createPrismaClient() {
           }
           return query(args)
         },
+        async createManyAndReturn({ args, query }) {
+          if (Array.isArray(args.data)) {
+            for (const item of args.data) {
+              if (typeof item.name === 'string') {
+                item.nameNgram = generateNgrams(item.name)
+              }
+            }
+          }
+          return query(args)
+        },
       },
     },
   })

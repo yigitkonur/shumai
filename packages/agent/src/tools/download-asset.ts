@@ -1,13 +1,31 @@
 // Storage-key helpers shared by download_asset (operation-extensions) and the media generation tools.
 import { prisma, type User } from '@shumai/db'
-import { s3Service } from '@shumai/core/src/s3/s3'
+import { isExternalReadOnlyKey, isValidAssetStorageKey, s3Service } from '@shumai/core/src/s3/s3'
 import { authzService, Permission, ResourceType } from '@shumai/core/src/authz/authz'
 import { getFileMimeType } from '@shumai/core/src/utils/file-mime'
 
 export async function resolveAssetIdFromKey(key: string): Promise<string> {
-  if (!key.startsWith('files/') || key.includes('..')) {
+  if (!isValidAssetStorageKey(key)) {
     throw new Error(
-      'Invalid storage key format: key must start with "files/" and cannot contain "..".',
+      'Invalid storage key format: key must start with "files/" or "ext-ro/" and cannot contain "..".',
+    )
+  }
+
+  if (isExternalReadOnlyKey(key)) {
+    const exactExternalKey = await prisma.storageKey.findUnique({
+      where: { key },
+      include: {
+        assets: {
+          where: { isDeleted: false },
+          select: { id: true },
+        },
+      },
+    })
+    if (exactExternalKey?.assets && exactExternalKey.assets.length > 0) {
+      return exactExternalKey.assets[0].id
+    }
+    throw new Error(
+      `Storage key "${key}" does not belong to any valid asset or the asset has been deleted.`,
     )
   }
 

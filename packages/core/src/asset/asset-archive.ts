@@ -10,6 +10,7 @@ import {
 import type { ArchiveAssetsResponse, RestoreArchivedAssetsResponse } from '@shumai/dtos'
 import { HTTPException } from 'hono/http-exception'
 import { isArchiveStorageEnabled } from '@shumai/core/src/s3/archive-storage'
+import { isExternalReadOnlyKey, STORAGE_SOURCE_MODE_EXTERNAL_RO } from '@shumai/core/src/s3/s3'
 
 export class AssetArchiveService {
   constructor(private readonly prismaClient: PrismaClient = prisma) {}
@@ -166,6 +167,13 @@ export class AssetArchiveService {
 
     for (const file of candidateFiles) {
       if (!file.storageKeyId || !file.storageKey || !file.projectId || !file.project?.teamId) {
+        skippedCount++
+        continue
+      }
+      if (
+        file.storageKey.sourceMode === STORAGE_SOURCE_MODE_EXTERNAL_RO ||
+        isExternalReadOnlyKey(file.storageKey.key)
+      ) {
         skippedCount++
         continue
       }
@@ -357,6 +365,13 @@ export class AssetArchiveService {
 
     for (const file of candidateFiles) {
       if (!file.storageKeyId || !file.storageKey || !file.projectId || !file.project?.teamId) {
+        skippedCount++
+        continue
+      }
+      if (
+        file.storageKey.sourceMode === STORAGE_SOURCE_MODE_EXTERNAL_RO ||
+        isExternalReadOnlyKey(file.storageKey.key)
+      ) {
         skippedCount++
         continue
       }

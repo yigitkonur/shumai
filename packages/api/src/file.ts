@@ -4,7 +4,7 @@ import { projectService } from '@shumai/core/src/project/project'
 import { authzService, Permission, ResourceType } from '@shumai/core/src/authz/authz'
 import { commentService } from '@shumai/core/src/comment/comment'
 import { commentFrameService } from '@shumai/core/src/comment/comment-frame'
-import { s3Service } from '@shumai/core/src/s3/s3'
+import { isValidAssetStorageKey, s3Service } from '@shumai/core/src/s3/s3'
 import type { Prisma } from '@shumai/db'
 import { auditLogService } from '@shumai/core/src/auditLog/auditLog'
 import {
@@ -610,7 +610,7 @@ const route = new Hono<{ Variables: { user: User } }>()
       const { key, assetId } = req
 
       // Validate key format
-      if (!key.startsWith('files/')) {
+      if (!isValidAssetStorageKey(key)) {
         return c.json({ error: 'Invalid key' }, 400)
       }
 

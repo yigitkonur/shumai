@@ -8,7 +8,11 @@ import {
   type HdrType,
 } from '@shumai/core/src/transcode/transcode'
 import { metadataService } from '@shumai/core/src/metadata/metadata'
-import { getDerivedArtifactDirectory, stemFromKey } from '@shumai/core/src/utils/filename'
+import {
+  getDerivedArtifactDirectory,
+  getSiblingDerivedDirectory,
+  stemFromKey,
+} from '@shumai/core/src/utils/filename'
 import {
   composeVideoChunkSprite,
   sampleVideoChunkSprite,
@@ -380,7 +384,10 @@ async function encodeVideo(params: VideoActivityParams): Promise<PrismaJson.Vide
   const isHevc = params.videoSpec.codec === 'hevc'
   const rangeSuffix = params.videoSpec.hdr ? '-hdr' : ''
   const suffix = `${res}${rangeSuffix}${isHevc ? '-hevc' : ''}`
-  const key = path.posix.join(path.posix.dirname(params.assetKey), `${stem}-${suffix}.mp4`)
+  const key = path.posix.join(
+    getSiblingDerivedDirectory(params.assetKey, params.assetId),
+    `${stem}-${suffix}.mp4`,
+  )
   const tmpDir = path.dirname(params.filePath)
   const outputFile = path.join(tmpDir, `${stem}-${suffix}.mp4`)
 
@@ -527,7 +534,7 @@ export interface HlsActivityParams {
 
 async function encodeHls(params: HlsActivityParams): Promise<PrismaJson.HlsInfo> {
   const bucket = process.env.S3_BUCKET || 'shumai'
-  const assetDir = path.posix.dirname(params.assetKey)
+  const assetDir = getSiblingDerivedDirectory(params.assetKey, params.assetId)
   const isHevc = params.codec === 'hevc'
   const hlsDirKey = isHevc
     ? path.posix.join(assetDir, 'hls', 'hevc')
@@ -712,6 +719,7 @@ export const transcodeHlsActivity = defineStep(encodeHls, {
 })
 
 export interface AudioActivityParams {
+  assetId?: string
   taskId?: string
   assetKey: string
   filePath: string
@@ -724,7 +732,10 @@ export const transcodeAudioActivity = defineStep(async function transcodeAudioAc
 ): Promise<PrismaJson.VideoTranscode> {
   const bucket = process.env.S3_BUCKET || 'shumai'
   const stem = stemFromKey(params.assetKey)
-  const key = path.posix.join(path.posix.dirname(params.assetKey), `${stem}-audio-proxy.mp4`)
+  const key = path.posix.join(
+    getSiblingDerivedDirectory(params.assetKey, params.assetId),
+    `${stem}-audio-proxy.mp4`,
+  )
 
   const signal = getActivityCancellationSignal(params.taskId)
   if (signal?.aborted) {
@@ -800,6 +811,7 @@ export const transcodeAudioActivity = defineStep(async function transcodeAudioAc
 })
 
 export interface ImageActivityParams {
+  assetId?: string
   assetKey: string
   filePath: string
   imageSpec: PrismaJson.ImageTranscode
@@ -811,7 +823,7 @@ export const transcodeImageActivity = defineStep(async function transcodeImageAc
   const bucket = process.env.S3_BUCKET || 'shumai'
   const stem = stemFromKey(params.assetKey)
   const key = path.posix.join(
-    path.posix.dirname(params.assetKey),
+    getSiblingDerivedDirectory(params.assetKey, params.assetId),
     `${stem}-${params.imageSpec.width}p.webp`,
   )
 
@@ -1020,7 +1032,7 @@ export const generatePdfProxyActivity = defineStep(async function generatePdfPro
   }
 
   const bucket = process.env.S3_BUCKET || 'shumai'
-  const assetDir = getDerivedArtifactDirectory(params.assetKey, params.assetId)
+  const assetDir = getSiblingDerivedDirectory(params.assetKey, params.assetId)
   const pdfProxyKey = `${assetDir}/proxy.pdf`
   const tmpDir = path.dirname(params.filePath)
   const pdfFilePath = path.join(tmpDir, 'proxy.pdf')
@@ -1189,7 +1201,7 @@ export const updateAssetMediaActivity = defineStep(async function updateAssetMed
     })
   }
 
-  const infoKey = path.join(path.dirname(key), 'info.json')
+  const infoKey = path.posix.join(getSiblingDerivedDirectory(key, asset.id), 'info.json')
   const buffer = Buffer.from(JSON.stringify(params.mediaInfo))
   await s3Service.putObject(bucket, infoKey, buffer, buffer.length, 'application/json')
 
